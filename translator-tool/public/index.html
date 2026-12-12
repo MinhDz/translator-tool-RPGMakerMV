@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RPG Maker MV Dialogue Translator — Công cụ Dịch Thoại Game</title>
+  <link rel="stylesheet" href="/styles.css?v=5" />
+</head>
+<body>
+  <!-- TOP HEADER BAR -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-logo">MV</div>
+      <div>
+        <h1 class="brand-title">RPG Maker MV Translator</h1>
+        <p class="brand-subtitle">Trích xuất thoại, nhận diện nhân vật &amp; lựa chọn, bảo toàn mã đặc biệt</p>
+      </div>
+    </div>
+
+    <div class="topbar-dir">
+      <label for="dataDirInput" class="dir-label">📂 Thư mục Data:</label>
+      <input type="text" id="dataDirInput" class="dir-input" placeholder="Mặc định: www/data" />
+      <button id="btnLoadDir" class="btn btn-secondary" title="Nạp danh sách file JSON từ thư mục này">Nạp thư mục</button>
+      <label class="btn btn-secondary file-upload-btn" title="Chọn nạp các file JSON rời từ máy tính">
+        📁 Chọn file lẻ
+        <input type="file" id="jsonFileUpload" accept=".json" multiple hidden />
+      </label>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="global-progress-box">
+        <div class="global-progress-text">
+          <span>Tiến độ tổng:</span>
+          <strong id="globalProgressLabel">0 / 0 (0%)</strong>
+        </div>
+        <div class="progress-bar-bg">
+          <div id="globalProgressBar" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+      <button id="btnLegacyImport" class="btn btn-outline" title="Đồng bộ & chuẩn hóa bản dịch cũ từ thư mục (vd: E:\backup-data_SAO_II\www\translated)">
+        🔄 Đồng bộ bản cũ
+      </button>
+      <button id="btnSpeakerDict" class="btn btn-outline" title="Quản lý & dịch tự động tên nhân vật toàn game">
+        👤 Từ điển Nhân vật
+      </button>
+      <button id="btnFindReplace" class="btn btn-outline" title="Tìm và thay thế từ vựng bản dịch hàng loạt">
+        🔍 Thay thế hàng loạt
+      </button>
+      <button id="btnApplyAll" class="btn btn-success" title="Áp tất cả các file đã có bản dịch vào thư mục game www/data">
+        🚀 Áp tất cả vào Game
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE: LEFT SIDEBAR + RIGHT SPLIT EDITOR -->
+  <div class="workspace">
+    <!-- LEFT SIDEBAR: FILE LIST & GLOBAL KEYWORD SEARCH -->
+    <aside class="sidebar">
+      <div class="sidebar-search-box">
+        <div class="search-title-row">
+          <span class="search-label">🔎 Tìm từ khóa trong tất cả file</span>
+          <button id="btnClearGlobalSearch" class="btn-link" style="display:none">Xóa tìm</button>
+        </div>
+        <div class="search-input-group">
+          <input type="text" id="globalSearchInput" class="search-input" placeholder="Nhập từ khóa cần tìm (Enter)..." />
+          <button id="btnGlobalSearch" class="btn btn-primary btn-sm">Tìm</button>
+        </div>
+        <div class="search-scope-row">
+          <label><input type="radio" name="searchScope" value="all" checked /> Tất cả</label>
+          <label><input type="radio" name="searchScope" value="original" /> Bản gốc</label>
+          <label><input type="radio" name="searchScope" value="translation" /> Bản dịch</label>
+          <label><input type="radio" name="searchScope" value="speaker" /> Nhân vật</label>
+        </div>
+      </div>
+
+      <!-- Filter tabs for file list -->
+      <div class="sidebar-filters">
+        <select id="fileCategoryFilter" class="select-sm">
+          <option value="all">Mọi loại file</option>
+          <option value="Menu">🎛️ Menu (plugins.js)</option>
+          <option value="CommonEvents">CommonEvents</option>
+          <option value="Map">Map (Bản đồ)</option>
+          <option value="Database">Database (Items/Actors...)</option>
+          <option value="System">System</option>
+          <option value="Battle">Troops (Battle)</option>
+        </select>
+        <select id="fileStatusFilter" class="select-sm">
+          <option value="all">Mọi trạng thái</option>
+          <option value="has_text">Có hội thoại (&gt;0)</option>
+          <option value="untranslated">Chưa dịch</option>
+          <option value="in_progress">Đang dịch</option>
+          <option value="completed">Đã dịch xong</option>
+          <option value="applied">Đã áp vào Game</option>
+        </select>
+      </div>
+
+      <div class="sidebar- QuickFilter">
+        <input type="text" id="fileNameFilterInput" class="filename-filter-input" placeholder="Lọc nhanh tên file (vd: Map004, Common)..." />
+      </div>
+
+      <div class="sidebar-stats-bar" id="sidebarStatsBar">
+        Đang hiển thị 0 file
+      </div>
+
+      <!-- FILE LIST CONTAINER -->
+      <div id="fileListContainer" class="file-list">
+        <div class="empty-state">Đang tải danh sách file...</div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT: 2-PANE SPLIT VIEW (LEFT ORIGINAL, RIGHT TRANSLATION) -->
+    <main class="main-panel">
+      <!-- ACTIVE FILE TOOLBAR -->
+      <div class="file-toolbar" id="fileToolbar">
+        <div class="file-toolbar-left">
+          <h2 id="activeFileName" class="active-file-title">Chưa chọn file</h2>
+          <div id="activeFileBadges" class="file-badges"></div>
+        </div>
+        <div class="file-toolbar-right">
+          <button id="btnExportTxt" class="btn btn-outline" disabled title="Xuất ra file .DOCX (Word), .XLSX (Excel) hoặc .TXT để tải lên Google Translate Tài liệu">
+            📤 Xuất DOCX / XLSX / TXT
+          </button>
+          <button id="btnImportTxt" class="btn btn-outline" disabled title="Nhập file .DOCX, .XLSX, .TXT đã qua Google Translate dịch vào dự án">
+            📥 Nhập DOCX / XLSX đã dịch
+          </button>
+          <button id="btnSaveFile" class="btn btn-primary" disabled title="Lưu tiến độ dịch của file này (Ctrl + S)">
+            💾 Lưu bản dịch
+          </button>
+          <button id="btnApplyFile" class="btn btn-success" disabled title="Ghi bản dịch vào file JSON trong www/data (Tự động tạo backup file gốc)">
+            🚀 Áp vào Game
+          </button>
+          <button id="btnRestoreFile" class="btn btn-danger-outline" style="display:none" title="Khôi phục file JSON gốc từ bản sao lưu">
+            ⏪ Khôi phục gốc
+          </button>
+        </div>
+      </div>
+
+      <!-- FILTER & PAGINATION BAR FOR CURRENT FILE -->
+      <div class="entry-filter-bar">
+        <div class="entry-filters-left">
+          <label class="filter-item">
+            <span>Loại:</span>
+            <select id="entryTypeFilter" class="select-sm">
+              <option value="all">Tất cả mục</option>
+              <option value="dialogue">💬 Hội thoại (101/401)</option>
+              <option value="choice">🔀 Lựa chọn (102/402)</option>
+              <option value="other">⚙️ Biến / Hệ thống / DB</option>
+            </select>
+          </label>
+          <label class="filter-item">
+            <span>Trạng thái:</span>
+            <select id="entryStateFilter" class="select-sm">
+              <option value="all">Tất cả</option>
+              <option value="untranslated">Chưa dịch</option>
+              <option value="translated">Đã dịch</option>
+              <option value="warning">⚠️ Thiếu ký tự đặc biệt</option>
+            </select>
+          </label>
+          <div class="local-search-box">
+            <input type="text" id="localSearchInput" class="local-search-input" placeholder="Tìm từ trong file hiện tại..." />
+            <button id="btnClearLocalSearch" class="btn-clear-inline" style="display:none" title="Xóa bộ lọc từ khóa">✕</button>
+          </div>
+          <label class="filter-item checkbox-label" title="Hiển thị thêm dòng mã raw RPG Maker (\nc, \dac) để kiểm tra">
+            <input type="checkbox" id="toggleShowRaw" />
+            <span>Hiện mã Raw</span>
+          </label>
+        </div>
+
+        <div class="pagination-box">
+          <span id="entryCountSummary" class="entry-count-summary">0 mục</span>
+          <button id="btnPrevPage" class="btn btn-secondary btn-xs" disabled>◀ Trước</button>
+          <span id="pageIndicator" class="page-indicator">Trang 1 / 1</span>
+          <button id="btnNextPage" class="btn btn-secondary btn-xs" disabled>Sau ▶</button>
+          <select id="pageSizeSelect" class="select-sm" title="Số câu hiển thị mỗi trang">
+            <option value="50">50 câu/trang</option>
+            <option value="100" selected>100 câu/trang</option>
+            <option value="250">250 câu/trang</option>
+            <option value="500">500 câu/trang</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- SPLIT HEADER: 50% LEFT ORIGINAL | 50% RIGHT VIETNAMESE TRANSLATION -->
+      <div class="split-header">
+        <div class="split-col-header left-col-header">
+          <span>📖 BẢN NỘI DUNG GỐC (Original — Nhân vật, Thoại, Lựa chọn &amp; Mã đặc biệt)</span>
+        </div>
+        <div class="split-col-header right-col-header">
+          <span>🇻🇳 BẢN DỊCH TIẾNG VIỆT (Translation — Tự động khớp &amp; bọc lại mã đặc biệt khi áp vào Game)</span>
+        </div>
+      </div>
+
+      <!-- SPLIT CONTENT LIST -->
+      <div id="entriesContainer" class="entries-container">
+        <div class="empty-state-large">
+          <h3>👈 Chọn một file JSON ở danh sách bên trái để bắt đầu dịch</h3>
+          <p>Hỗ trợ tách tự động <strong>Tên nhân vật</strong>, <strong>Nội dung hội thoại</strong>, <strong>Các câu lựa chọn</strong> và bảo toàn 100% ký tự đặc biệt (<code>\nc&lt;...&gt;</code>, <code>\dac</code>, <code>\c[N]</code>, <code>\v[N]</code>, <code>if(...)</code>).</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL 1: EXPORT / IMPORT DOCX, XLSX, TXT FOR GOOGLE TRANSLATE & GITHUB TOOLS -->
+  <div id="txtModal" class="modal-backdrop" style="display:none">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="txtModalTitle">📤 Xuất / Nhập file DOCX, XLSX, TXT cho Google Translate Tài liệu</h3>
+        <button class="modal-close" data-close="txtModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-tabs">
+          <button id="tabBtnExport" class="modal-tab active">📤 Xuất file gốc (.DOCX / .XLSX / .TXT)</button>
+          <button id="tabBtnImport" class="modal-tab">📥 Nhập file đã dịch (.DOCX / .XLSX / .TXT)</button>
+        </div>
+
+        <!-- EXPORT TAB -->
+        <div id="tabExportContent" class="tab-pane">
+          <div class="form-grid">
+            <label class="form-group">
+              <span>Phạm vi xuất dữ liệu:</span>
+              <select id="exportScopeSelect" class="select-md">
+                <option value="current">📄 Chỉ file JSON đang mở hiện tại</option>
+                <option value="batch">📦 GỘP HÀNG LOẠT toàn bộ file trong dự án (Chia gói để dịch nhanh)</option>
+              </select>
+            </label>
+            <label class="form-group">
+              <span>Lọc loại câu cần xuất:</span>
+              <select id="exportTypeSelect" class="select-md">
+                <option value="all">Tất cả (Hội thoại + Lựa chọn + Khác)</option>
+                <option value="dialogue">Chỉ Hội thoại (101/401)</option>
+                <option value="choice">Chỉ Câu lựa chọn (102/402)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-grid" id="batchChunkControlRow" style="display:none">
+            <label class="form-group">
+              <span>Số câu mỗi gói file (Tránh giới hạn dung lượng của Google Dịch):</span>
+              <select id="exportChunkSizeSelect" class="select-md">
+                <option value="1500">1.500 câu / file</option>
+                <option value="2500" selected>2.500 câu / file (Khuyên dùng cho Google Translate .DOCX)</option>
+                <option value="4000">4.000 câu / file</option>
+                <option value="10000">10.000 câu / file</option>
+              </select>
+            </label>
+            <label class="form-group">
+              <span>Chọn gói (Part) cần tải xuống:</span>
+              <select id="exportChunkIndexSelect" class="select-md">
+                <option value="0">Gói #1</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-grid" id="singleFormatControlRow">
+            <label class="form-group">
+              <span>Định dạng đánh mã câu:</span>
+              <select id="exportFormatSelect" class="select-md">
+                <option value="tagged">[@0001] Có mã định danh câu (Khuyên dùng cho Google Translate .DOCX / .XLSX)</option>
+                <option value="plain">Dòng thuần túy 1-1 (Mỗi câu 1 dòng — Dành cho tool dịch trên GitHub)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="exportProtectCodes" checked />
+              <span><strong>Bảo vệ ký tự đặc biệt:</strong> Thay các mã <code>\c[18]</code>, <code>\v[79]</code>, <code>\i[90]</code>, <code>\{</code> thành <code>{#0}</code>, <code>{#1}</code> để Google Translate không làm hỏng mã (Tự động khôi phục lại mã gốc khi Nhập!).</span>
+            </label>
+          </div>
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="exportOnlyUntranslated" checked />
+              <span>Chỉ xuất những câu <strong>chưa dịch</strong> (Tiết kiệm thời gian, không dịch lại các câu đã dịch)</span>
+            </label>
+          </div>
+
+          <div class="modal-action-bar">
+            <button id="btnDownloadDocx" class="btn btn-success">📘 Tải xuống .DOCX (Word — Chuẩn Google Dịch)</button>
+            <button id="btnDownloadXlsx" class="btn btn-primary">📗 Tải xuống .XLSX (Excel — Chuẩn Google Dịch)</button>
+            <button id="btnDownloadTxt" class="btn btn-secondary">📄 Tải xuống .TXT</button>
+            <button id="btnCopyTxt" class="btn btn-outline">📋 Copy văn bản</button>
+          </div>
+
+          <div id="exportStatsBanner" class="sidebar-stats-bar" style="border-radius:6px"></div>
+          <textarea id="exportTxtPreview" class="modal-textarea" readonly placeholder="Xem trước nội dung sẽ xuất ra file .DOCX / .XLSX / .TXT..."></textarea>
+        </div>
+
+        <!-- IMPORT TAB -->
+        <div id="tabImportContent" class="tab-pane" style="display:none">
+          <div class="alert-info">
+            💡 <strong>Hỗ trợ nạp trực tiếp file <code>.DOCX</code> (Word), <code>.XLSX</code> (Excel) hoặc <code>.TXT</code> tải về từ Google Translate:</strong>
+            <ul>
+              <li>Bạn chỉ cần tải file <code>.docx</code> hoặc <code>.xlsx</code> đã xuất ở tab bên cạnh lên <a href="https://translate.google.com/?sl=en&tl=vi&op=docs" target="_blank" style="color:#38bdf8">Google Dịch Tài Liệu</a>, tải bản dịch tiếng Việt về máy rồi bấm <strong>Chọn file .DOCX / .XLSX / .TXT bản dịch</strong> bên dưới!</li>
+              <li>Hỗ trợ cả <strong>file đơn lẻ</strong> (mã <code>[@0001]</code>) lẫn <strong>file GỘP HÀNG LOẠT nhiều Map</strong> (mã <code>[@0004.0001]</code> — tự động phân bổ bản dịch về đúng từng file JSON tương ứng trên toàn dự án!).</li>
+            </ul>
+          </div>
+
+          <div class="import-controls-row">
+            <label class="btn btn-success file-upload-btn">
+              📂 Chọn file .DOCX / .XLSX / .TXT đã dịch từ máy
+              <input type="file" id="importTxtFileInput" accept=".docx,.xlsx,.txt" hidden />
+            </label>
+            <span id="uploadedDocNameBadge" class="badge badge-applied" style="display:none"></span>
+            <label class="filter-item">
+              <span>Khớp bộ lọc (nếu dùng dòng thuần 1-1):</span>
+              <select id="importTypeSelect" class="select-sm">
+                <option value="all">Tất cả mục</option>
+                <option value="dialogue">Chỉ Hội thoại</option>
+                <option value="choice">Chỉ Lựa chọn</option>
+              </select>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="importOnlyUntranslated" />
+              <span>Chỉ khớp vào câu chưa dịch (nếu dùng dòng thuần)</span>
+            </label>
+          </div>
+
+          <textarea id="importTxtTextarea" class="modal-textarea" placeholder="Khi bạn chọn file .DOCX / .XLSX / .TXT ở nút trên, hệ thống sẽ tự động đọc nội dung, hoặc bạn cũng có thể dán trực tiếp văn bản đã dịch vào đây..."></textarea>
+
+          <div class="modal-footer-right">
+            <button id="btnExecuteImportTxt" class="btn btn-success">✅ Nhập &amp; Khớp bản dịch</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: GLOBAL SPEAKER DICTIONARY -->
+  <div id="speakerModal" class="modal-backdrop" style="display:none">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>👤 Từ điển Tên Nhân Vật Toàn Game (Speaker Dictionary)</h3>
+        <button class="modal-close" data-close="speakerModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Danh sách toàn bộ tên nhân vật được nhận diện tự động từ thẻ <code>\nc&lt;...&gt;</code> và dòng tên đầu hộp thoại. Khi bạn đặt tên dịch tại đây, tên nhân vật sẽ tự động được áp dụng đồng bộ trên tất cả các file!
+        </p>
+        <div class="speaker-toolbar">
+          <input type="text" id="speakerFilterInput" class="search-input" placeholder="Tìm tên nhân vật..." />
+          <button id="btnSaveSpeakers" class="btn btn-success">💾 Lưu Từ điển Nhân vật</button>
+        </div>
+        <div id="speakerListContainer" class="speaker-table-wrap"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: FIND & REPLACE IN TRANSLATIONS -->
+  <div id="replaceModal" class="modal-backdrop" style="display:none">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔍 Tìm &amp; Thay thế hàng loạt trong Bản dịch</h3>
+        <button class="modal-close" data-close="replaceModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Từ / cụm từ cần tìm trong bản dịch:</label>
+          <input type="text" id="replaceFindInput" class="search-input" placeholder="Nhập từ cần tìm..." />
+        </div>
+        <div class="form-group">
+          <label>Thay thế bằng:</label>
+          <input type="text" id="replaceWithInput" class="search-input" placeholder="Nhập từ thay thế..." />
+        </div>
+        <div class="form-group">
+          <label>Phạm vi áp dụng:</label>
+          <select id="replaceScopeSelect" class="select-md">
+            <option value="current">Chỉ trong file đang mở hiện tại</option>
+            <option value="all">Toàn bộ các file đã dịch trong dự án</option>
+          </select>
+        </div>
+        <div class="checkbox-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="replaceCaseSensitive" />
+            <span>Phân biệt chữ HOA / chữ thường</span>
+          </label>
+        </div>
+        <div class="modal-footer-right">
+          <button id="btnExecuteReplace" class="btn btn-primary">⚡ Thực hiện Thay thế</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: LEGACY DIRECTORY IMPORT & NORMALIZER -->
+  <div id="legacyModal" class="modal-backdrop" style="display:none">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>🔄 Đồng bộ &amp; Chuẩn hóa Bản dịch từ Thư mục Cũ</h3>
+        <button class="modal-close" data-close="legacyModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-info">
+          💡 <strong>Cơ chế chuẩn hóa thông minh với bản Game hiện tại (verβ9):</strong>
+          <ul>
+            <li>So khớp theo <strong>nội dung câu tiếng Anh gốc + Event ID</strong> từ bộ <code>trans_*.json</code> và file JSON cũ (tránh hoàn toàn lỗi lệch dòng/lệch lệnh khi bản game mới <code>verβ9</code> chèn thêm lệnh mới như ở <code>CommonEvents.json</code> hay <code>Map418.json</code>).</li>
+            <li>Tự động khôi phục các thẻ tên nhân vật bị dịch nhầm (như <code>\nc&lt;Asuna&gt;</code> bị dịch thành <code>Anh Asuna</code> ở <code>Map005.json</code>).</li>
+            <li>Tự động khôi phục mã căn giữa <code>\dac </code> bị mất và sửa toàn bộ mã biểu tượng/kích thước chữ bị Google Dịch làm hỏng (như <code>\Tôi[90]</code>, <code>À tôi[90]</code>, <code>[90]</code> ➔ <code>\i[90]</code>; <code>}\c[8]</code> ➔ <code>\}\c[8]</code>).</li>
+          </ul>
+        </div>
+        <div class="form-group">
+          <label>Đường dẫn thư mục chứa bản dịch cũ:</label>
+          <input type="text" id="legacyDirInput" class="search-input" value="E:\backup-data_SAO_II\www\translated" />
+        </div>
+        <div class="checkbox-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="legacyMatchAllFiles" checked />
+            <span><strong>Tự động điền các câu trùng lặp sang các Map khác:</strong> Sử dụng bộ nhớ dịch (Translation Memory) từ 65 file cũ để tự động dịch luôn các câu thoại/lựa chọn trùng khớp 100% trong 376 file còn lại.</span>
+          </label>
+        </div>
+        <div class="checkbox-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="legacyOverwriteExisting" />
+            <span>Ghi đè cả những câu đã sửa thủ công trên công cụ</span>
+          </label>
+        </div>
+        <div class="modal-footer-right">
+          <button id="btnExecuteLegacyImport" class="btn btn-success">🚀 Bắt đầu Đồng bộ &amp; Chuẩn hóa</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: APPLY ALL TO GAME PROGRESS BAR MODAL -->
+  <div id="applyProgressModal" class="modal-backdrop" style="display:none">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="applyProgressTitle">🚀 Đang áp bản dịch vào thư mục Game (www/data)</h3>
+        <button id="btnCloseApplyModal" class="modal-close" style="display:none">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="apply-progress-stats">
+          <span id="applyCurrentFileLabel" class="apply-current-file">Chuẩn bị...</span>
+          <strong id="applyProgressPercent" class="apply-percent-badge">0%</strong>
+        </div>
+
+        <div class="apply-progress-track">
+          <div id="applyProgressFill" class="apply-progress-fill" style="width: 0%"></div>
+        </div>
+
+        <div class="apply-progress-subtext">
+          <span id="applyProgressCounter">0 / 0 file</span>
+          <span id="applyProgressSentences">Đã ghi 0 câu dịch</span>
+        </div>
+
+        <div id="applyProgressLog" class="apply-progress-log"></div>
+
+        <div class="modal-footer-right">
+          <button id="btnCancelApplyAll" class="btn btn-danger-outline">⏹ Dừng lại</button>
+          <button id="btnDoneApplyAll" class="btn btn-success" style="display:none">✅ Hoàn tất &amp; Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/app.js?v=5"></script>
+</body>
+</html>
